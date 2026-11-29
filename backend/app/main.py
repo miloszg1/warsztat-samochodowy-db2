@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import oracledb
@@ -30,6 +30,10 @@ class CzescDodaj(BaseModel):
     id_czesci: int
     ilosc: int = Field(..., gt=0)
 
+class UslugaDodaj(BaseModel):
+    id_uslugi: int
+    ilosc: int = Field(1, gt=0)
+
 class StatusUpdate(BaseModel):
     nowy_status: str
 
@@ -53,19 +57,84 @@ def lista_pojazdow():
             for r in cur.fetchall()
         ]
 
+@app.get("/uslugi")
+def lista_uslug():
+    with get_db_cursor() as cur:
+        cur.execute("SELECT id_uslugi, nazwa, cena_bazowa, czas_szacowany_min FROM USLUGI ORDER BY id_uslugi")
+        return [
+            {
+                "id_uslugi": r[0],
+                "nazwa": r[1],
+                "cena_bazowa": float(r[2]),
+                "czas_szacowany_min": r[3],
+            }
+            for r in cur.fetchall()
+        ]
+
 @app.get("/czesci")
 def lista_czesci():
     with get_db_cursor() as cur:
-        cur.execute("SELECT id_czesci, nazwa, stan_magazynowy, cena_netto FROM CZESCI ORDER BY id_czesci")
+        cur.execute("""
+            SELECT id_czesci, nazwa, numer_katalogowy, stan_magazynowy, stan_minimalny, cena_netto
+            FROM CZESCI
+            ORDER BY stan_magazynowy ASC, id_czesci ASC
+        """)
         return [
             {
                 "id_czesci": r[0],
                 "nazwa": r[1],
-                "stan_magazynowy": r[2],
-                "cena_netto": float(r[3]),
+                "numer_katalogowy": r[2],
+                "stan_magazynowy": r[3],
+                "stan_minimalny": r[4],
+                "cena_netto": float(r[5]),
             }
             for r in cur.fetchall()
         ]
+
+@app.get("/zamowienia-magazynowe")
+def lista_zamowien_magazynowych():
+    with get_db_cursor() as cur:
+        cur.execute("""
+            SELECT zm.id_zamowienia, c.nazwa, c.numer_katalogowy, c.stan_magazynowy,
+                   zm.ilosc_zamowiona, zm.status, TO_CHAR(zm.data_zamowienia, 'YYYY-MM-DD HH24:MI')
+            FROM ZAMOWIENIA_MAGAZYNOWE zm
+            JOIN CZESCI c ON zm.id_czesci = c.id_czesci
+            ORDER BY CASE WHEN zm.status = 'OCZEKUJE' THEN 0 ELSE 1 END, zm.id_zamowienia DESC
+        """)
+        return [
+            {
+                "id_zamowienia": r[0],
+                "nazwa_czesci": r[1],
+                "numer_katalogowy": r[2],
+                "aktualny_stan": r[3],
+                "ilosc_zamowiona": r[4],
+                "status": r[5],
+                "data_zamowienia": r[6],
+            }
+            for r in cur.fetchall()
+        ]
+
+@app.post("/zamowienia-magazynowe/{id_zamowienia}/odbierz")
+def odbierz_dostawe(id_zamowienia: int):
+    with get_db_cursor() as cur:
+        cur.execute(
+            "SELECT id_czesci, ilosc_zamowiona, status FROM ZAMOWIENIA_MAGAZYNOWE WHERE id_zamowienia = :id",
+            {"id": id_zamowienia},
+        )
+        row = cur.fetchone()
+        if not row or row[2] != "OCZEKUJE":
+            return {"message": "Zamówienie zostało już wcześniej odebrane."}
+
+        id_czesci, ilosc = row[0], row[1]
+        cur.execute(
+            "UPDATE CZESCI SET stan_magazynowy = stan_magazynowy + :ilosc WHERE id_czesci = :idc",
+            {"ilosc": ilosc, "idc": id_czesci},
+        )
+        cur.execute(
+            "UPDATE ZAMOWIENIA_MAGAZYNOWE SET status = 'DOSTARCZONE' WHERE id_zamowienia = :id",
+            {"id": id_zamowienia},
+        )
+        return {"message": f"Przyjęto dostawę (+{ilosc} szt.) na stan magazynowy."}
 
 @app.get("/zlecenia")
 def lista_zlecen():
@@ -102,21 +171,39 @@ def utworz_zlecenie(payload: ZlecenieCreate):
 
 @app.post("/zlecenia/{id_zlecenia}/czesci", status_code=201)
 def dodaj_czesc(id_zlecenia: int, payload: CzescDodaj):
-    with get_db_cursor() as cur:
-        cur.callproc(
-            "PKG_WARSZTAT.DODAJ_CZESC_DO_ZLECENIA",
-            [id_zlecenia, payload.id_czesci, payload.ilosc],
-        )
-        return {"message": "Część dodana do zlecenia i zdjęta ze stanu magazynowego."}
+    try:
+        with get_db_cursor() as cur:
+            cur.callproc(
+                "PKG_WARSZTAT.DODAJ_CZESC_DO_ZLECENIA",
+                [id_zlecenia, payload.id_czesci, payload.ilosc],
+            )
+            return {"message": "Część dodana do zlecenia i zdjęta ze stanu magazynowego."}
+    except oracledb.DatabaseError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/zlecenia/{id_zlecenia}/uslugi", status_code=201)
+def dodaj_usluge(id_zlecenia: int, payload: UslugaDodaj):
+    try:
+        with get_db_cursor() as cur:
+            cur.callproc(
+                "PKG_WARSZTAT.DODAJ_USLUGE_DO_ZLECENIA",
+                [id_zlecenia, payload.id_uslugi, payload.ilosc],
+            )
+            return {"message": "Usługa serwisowa (robocizna) została doliczona do zlecenia."}
+    except oracledb.DatabaseError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @app.patch("/zlecenia/{id_zlecenia}/status")
 def zmien_status(id_zlecenia: int, payload: StatusUpdate):
-    with get_db_cursor() as cur:
-        cur.callproc(
-            "PKG_WARSZTAT.ZMIEN_STATUS_ZLECENIA",
-            [id_zlecenia, payload.nowy_status],
-        )
-        return {"id_zlecenia": id_zlecenia, "nowy_status": payload.nowy_status}
+    try:
+        with get_db_cursor() as cur:
+            cur.callproc(
+                "PKG_WARSZTAT.ZMIEN_STATUS_ZLECENIA",
+                [id_zlecenia, payload.nowy_status],
+            )
+            return {"id_zlecenia": id_zlecenia, "nowy_status": payload.nowy_status}
+    except oracledb.DatabaseError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/raporty/mechanicy")
 def raport_mechanikow():

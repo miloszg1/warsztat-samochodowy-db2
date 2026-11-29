@@ -9,7 +9,9 @@ export default function App() {
   const [mechanicy, setMechanicy] = useState([]);
   const [pojazdy, setPojazdy] = useState([]);
   const [czesci, setCzesci] = useState([]);
+  const [uslugi, setUslugi] = useState([]);
   const [zlecenia, setZlecenia] = useState([]);
+  const [zamowieniaMagazynowe, setZamowieniaMagazynowe] = useState([]);
 
   // Formularz klienta
   const [idPojazdu, setIdPojazdu] = useState("");
@@ -24,6 +26,11 @@ export default function App() {
   const [wybranaCzesc, setWybranaCzesc] = useState("");
   const [iloscCzesci, setIloscCzesci] = useState(1);
 
+  // Formularz pracownika (dodawanie usługi / robocizny)
+  const [wybraneZlecenieUsluga, setWybraneZlecenieUsluga] = useState("");
+  const [wybranaUsluga, setWybranaUsluga] = useState("");
+  const [iloscUslugi, setIloscUslugi] = useState(1);
+
   const [komunikat, setKomunikat] = useState(null);
   const [blad, setBlad] = useState(null);
 
@@ -34,27 +41,42 @@ export default function App() {
 
   const odswiezDane = async () => {
     try {
-      const [resMech, resPoj, resCzesci, resZlec] = await Promise.all([
+      const [resMech, resPoj, resCzesci, resUslugi, resZlec, resZam] = await Promise.all([
         fetch(`${API_URL}/raporty/mechanicy`),
         fetch(`${API_URL}/pojazdy`),
         fetch(`${API_URL}/czesci`),
+        fetch(`${API_URL}/uslugi`),
         fetch(`${API_URL}/zlecenia`),
+        fetch(`${API_URL}/zamowienia-magazynowe`),
       ]);
-      const [dMech, dPoj, dCzesci, dZlec] = await Promise.all([
+      const [dMech, dPoj, dCzesci, dUslugi, dZlec, dZam] = await Promise.all([
         resMech.json(),
         resPoj.json(),
         resCzesci.json(),
+        resUslugi.json(),
         resZlec.json(),
+        resZam.json(),
       ]);
       setMechanicy(dMech);
       setPojazdy(dPoj);
       setCzesci(dCzesci);
+      setUslugi(dUslugi);
       setZlecenia(dZlec);
+      setZamowieniaMagazynowe(dZam);
 
       if (dPoj.length > 0 && !idPojazdu) setIdPojazdu(dPoj[0].id_pojazdu);
       if (dMech.length > 0 && !idMechanika) setIdMechanika(dMech[0].id_pracownika);
       if (dCzesci.length > 0 && !wybranaCzesc) setWybranaCzesc(dCzesci[0].id_czesci);
-      if (dZlec.length > 0 && !wybraneZlecenieCzesc) setWybraneZlecenieCzesc(dZlec[0].id_zlecenia);
+      if (dUslugi.length > 0 && !wybranaUsluga) setWybranaUsluga(dUslugi[0].id_uslugi);
+
+      const otwarteZlecenia = dZlec.filter((z) => z.status === "NOWE" || z.status === "W_TRAKCIE");
+      if (otwarteZlecenia.length > 0) {
+        if (!wybraneZlecenieCzesc) setWybraneZlecenieCzesc(otwarteZlecenia[0].id_zlecenia);
+        if (!wybraneZlecenieUsluga) setWybraneZlecenieUsluga(otwarteZlecenia[0].id_zlecenia);
+      } else if (dZlec.length > 0) {
+        if (!wybraneZlecenieCzesc) setWybraneZlecenieCzesc(dZlec[0].id_zlecenia);
+        if (!wybraneZlecenieUsluga) setWybraneZlecenieUsluga(dZlec[0].id_zlecenia);
+      }
     } catch (err) {
       setBlad("Błąd połączenia z serwerem: " + err.message);
     }
@@ -123,7 +145,43 @@ export default function App() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Błąd dodawania części");
-      setKomunikat(`Dodano część do zlecenia #${wybraneZlecenieCzesc} i zaktualizowano stan magazynowy.`);
+      setKomunikat(`Dodano część do zlecenia #${wybraneZlecenieCzesc} i zaktualizowano koszt naprawy.`);
+      odswiezDane();
+    } catch (err) {
+      setBlad(err.message);
+    }
+  };
+
+  const handleDodajUsluge = async (e) => {
+    e.preventDefault();
+    wyczyscAlerty();
+    try {
+      const res = await fetch(`${API_URL}/zlecenia/${wybraneZlecenieUsluga}/uslugi`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id_uslugi: Number(wybranaUsluga),
+          ilosc: Number(iloscUslugi),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Błąd dodawania usługi");
+      setKomunikat(`Doliczono usługę (robociznę) do zlecenia #${wybraneZlecenieUsluga} i zaktualizowano koszt naprawy.`);
+      odswiezDane();
+    } catch (err) {
+      setBlad(err.message);
+    }
+  };
+
+  const handleOdbierzDostawe = async (idZamowienia) => {
+    wyczyscAlerty();
+    try {
+      const res = await fetch(`${API_URL}/zamowienia-magazynowe/${idZamowienia}/odbierz`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Błąd przyjęcia dostawy");
+      setKomunikat(data.message);
       odswiezDane();
     } catch (err) {
       setBlad(err.message);
@@ -154,11 +212,10 @@ export default function App() {
     }
   };
 
-  // Statystyki KPI dla Panelu Pracownika
   const liczbaNowych = zlecenia.filter((z) => z.status === "NOWE").length;
   const liczbaWTrakcie = zlecenia.filter((z) => z.status === "W_TRAKCIE").length;
   const liczbaZakonczonych = zlecenia.filter((z) => z.status === "ZAKONCZONE").length;
-  const niskieStany = czesci.filter((c) => c.stan_magazynowy <= 8).length;
+  const krytyczneCzesci = czesci.filter((c) => c.stan_magazynowy <= c.stan_minimalny);
 
   return (
     <>
@@ -174,7 +231,7 @@ export default function App() {
               </h1>
               <div className="navbar-subtitle">
                 {czyPanelPracownika
-                  ? "Zarządzanie zleceniami, magazynem i obciążeniem stanowisk"
+                  ? "Zarządzanie zleceniami, robocizną, magazynem i zaopatrzeniem"
                   : "Rezerwacja wizyt online i podgląd statusu naprawy"}
               </div>
             </div>
@@ -340,8 +397,8 @@ export default function App() {
                 <span className="kpi-value">{liczbaZakonczonych}</span>
               </div>
               <div className="kpi-card red">
-                <span className="kpi-label">Niski stan części</span>
-                <span className="kpi-value">{niskieStany}</span>
+                <span className="kpi-label">Braki / Niski stan</span>
+                <span className="kpi-value">{krytyczneCzesci.length}</span>
               </div>
             </div>
 
@@ -374,7 +431,9 @@ export default function App() {
                         <td>{z.pojazd}</td>
                         <td>{z.opis_usterki}</td>
                         <td>{z.mechanik}</td>
-                        <td>{z.koszt_calkowity.toFixed(2)} zł</td>
+                        <td>
+                          <strong>{z.koszt_calkowity.toFixed(2)} zł</strong>
+                        </td>
                         <td>
                           <span className={`status-badge status-${z.status}`}>{z.status}</span>
                         </td>
@@ -413,14 +472,62 @@ export default function App() {
               </div>
             </section>
 
+            {/* FORMULARZE KOSZTORYSU: ROBOCIZNA (USŁUGI) ORAZ CZĘŚCI Z MAGAZYNU */}
             <div className="grid-2">
+              <section className="card">
+                <div className="card-header">
+                  <h2>Dopisz usługę serwisową (robociznę)</h2>
+                </div>
+                <form onSubmit={handleDodajUsluge} className="form-grid">
+                  <div className="form-group">
+                    <label>Wybierz aktywne zlecenie</label>
+                    <select
+                      value={wybraneZlecenieUsluga}
+                      onChange={(e) => setWybraneZlecenieUsluga(e.target.value)}
+                    >
+                      {zlecenia.map((z) => (
+                        <option key={z.id_zlecenia} value={z.id_zlecenia}>
+                          #{z.id_zlecenia} — {z.pojazd} ({z.status})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Usługa z cennika warsztatu</label>
+                    <select
+                      value={wybranaUsluga}
+                      onChange={(e) => setWybranaUsluga(e.target.value)}
+                    >
+                      {uslugi.map((u) => (
+                        <option key={u.id_uslugi} value={u.id_uslugi}>
+                          {u.nazwa} — {u.cena_bazowa.toFixed(2)} zł netto (~{u.czas_szacowany_min} min)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Liczba jednostek usługi</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={iloscUslugi}
+                      onChange={(e) => setIloscUslugi(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <button type="submit" className="btn-primary">
+                    Dolicz usługę do zlecenia
+                  </button>
+                </form>
+              </section>
+
               <section className="card">
                 <div className="card-header">
                   <h2>Pobierz część z magazynu do zlecenia</h2>
                 </div>
                 <form onSubmit={handleDodajCzesc} className="form-grid">
                   <div className="form-group">
-                    <label>Wybierz zlecenie</label>
+                    <label>Wybierz aktywne zlecenie</label>
                     <select
                       value={wybraneZlecenieCzesc}
                       onChange={(e) => setWybraneZlecenieCzesc(e.target.value)}
@@ -460,37 +567,144 @@ export default function App() {
                   </button>
                 </form>
               </section>
+            </div>
+
+            <div className="grid-2">
+              <section className="card">
+                <div className="card-header">
+                  <h2>Alerty magazynowe (braki i niski stan)</h2>
+                </div>
+                {krytyczneCzesci.length === 0 ? (
+                  <p style={{ color: "#15803d", fontWeight: 500, fontSize: "0.92rem" }}>
+                    ✓ Wszystkie części w magazynie mają wystarczający zapas.
+                  </p>
+                ) : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Część</th>
+                          <th>Stan / Min.</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {krytyczneCzesci.map((c) => (
+                          <tr key={c.id_czesci}>
+                            <td>
+                              <strong>{c.nazwa}</strong>
+                              <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
+                                {c.numer_katalogowy}
+                              </div>
+                            </td>
+                            <td>
+                              <strong>{c.stan_magazynowy}</strong> / {c.stan_minimalny} szt.
+                            </td>
+                            <td>
+                              <span
+                                className={`status-badge ${
+                                  c.stan_magazynowy === 0 ? "status-ANULOWANE" : "status-W_TRAKCIE"
+                                }`}
+                              >
+                                {c.stan_magazynowy === 0 ? "BRAK (0 szt.)" : "NISKI STAN"}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
 
               <section className="card">
                 <div className="card-header">
-                  <h2>Obciążenie mechaników</h2>
+                  <h2>Automatyczne zamówienia do hurtowni</h2>
                 </div>
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Mechanik</th>
-                        <th>Kierownik</th>
-                        <th>Aktywne</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {mechanicy.map((m) => (
-                        <tr key={m.id_pracownika}>
-                          <td>
-                            <strong>{m.mechanik}</strong>
-                          </td>
-                          <td>{m.kierownik}</td>
-                          <td>
-                            <span className="pill">{m.aktywne_zlecenia}</span>
-                          </td>
+                {zamowieniaMagazynowe.length === 0 ? (
+                  <p style={{ color: "#64748b", fontSize: "0.9rem" }}>
+                    Brak wygenerowanych zamówień. Wyzwalacz Oracle utworzy je automatycznie, gdy stan części spadnie do minimum.
+                  </p>
+                ) : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Część</th>
+                          <th>Zamówiono</th>
+                          <th>Status</th>
+                          <th>Akcja</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {zamowieniaMagazynowe.map((zam) => (
+                          <tr key={zam.id_zamowienia}>
+                            <td>
+                              <strong>{zam.nazwa_czesci}</strong>
+                              <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                                {zam.data_zamowienia}
+                              </div>
+                            </td>
+                            <td>
+                              <strong>+{zam.ilosc_zamowiona} szt.</strong>
+                            </td>
+                            <td>
+                              <span
+                                className={`status-badge ${
+                                  zam.status === "OCZEKUJE" ? "status-NOWE" : "status-ZAKONCZONE"
+                                }`}
+                              >
+                                {zam.status}
+                              </span>
+                            </td>
+                            <td>
+                              {zam.status === "OCZEKUJE" && (
+                                <button
+                                  className="btn-primary btn-sm"
+                                  onClick={() => handleOdbierzDostawe(zam.id_zamowienia)}
+                                >
+                                  Przyjmij dostawę
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </section>
             </div>
+
+            <section className="card">
+              <div className="card-header">
+                <h2>Obciążenie mechaników</h2>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Mechanik</th>
+                      <th>Kierownik</th>
+                      <th>Aktywne zlecenia</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {mechanicy.map((m) => (
+                      <tr key={m.id_pracownika}>
+                        <td>
+                          <strong>{m.mechanik}</strong>
+                        </td>
+                        <td>{m.kierownik}</td>
+                        <td>
+                          <span className="pill">{m.aktywne_zlecenia}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           </>
         )}
       </main>

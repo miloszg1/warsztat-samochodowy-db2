@@ -63,3 +63,27 @@ COMPOUND TRIGGER
 
 END TRG_AUTO_FAKTURA;
 /
+
+CREATE OR REPLACE TRIGGER TRG_AUTO_ZAMOWIENIE_CZESCI
+AFTER UPDATE OF stan_magazynowy ON CZESCI
+FOR EACH ROW
+WHEN (NEW.stan_magazynowy <= NEW.stan_minimalny AND NEW.stan_magazynowy < OLD.stan_magazynowy)
+DECLARE
+    v_juz_zamowione NUMBER;
+    v_ilosc_do_zamowienia NUMBER;
+BEGIN
+    -- Sprawdź, czy dla tej części nie ma już otwartego zamówienia w hurtowni
+    SELECT COUNT(*) INTO v_juz_zamowione
+    FROM ZAMOWIENIA_MAGAZYNOWE
+    WHERE id_czesci = :NEW.id_czesci
+      AND status = 'OCZEKUJE';
+
+    IF v_juz_zamowione = 0 THEN
+        -- Zamów tyle sztuk, aby uzupełnić zapas do dwukrotności stanu minimalnego + 5 szt.
+        v_ilosc_do_zamowienia := GREATEST((:NEW.stan_minimalny * 2) - :NEW.stan_magazynowy, 5);
+
+        INSERT INTO ZAMOWIENIA_MAGAZYNOWE (id_czesci, ilosc_zamowiona, status, data_zamowienia)
+        VALUES (:NEW.id_czesci, v_ilosc_do_zamowienia, 'OCZEKUJE', SYSDATE);
+    END IF;
+END;
+/
