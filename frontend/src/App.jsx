@@ -4,7 +4,8 @@ import "./App.css";
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function App() {
-  const [widok, setWidok] = useState("klient"); // "klient" lub "pracownik"
+  const czyPanelPracownika = window.location.pathname.startsWith("/pracownik");
+
   const [mechanicy, setMechanicy] = useState([]);
   const [pojazdy, setPojazdy] = useState([]);
   const [czesci, setCzesci] = useState([]);
@@ -141,7 +142,9 @@ export default function App() {
         if (!zlec) {
           setBlad(`Nie znaleziono zlecenia #${szukaneIdZlecenia}.`);
         } else {
-          setKomunikat(`Zlecenie #${zlec.id_zlecenia} (${zlec.pojazd}) ma obecnie status: ${zlec.status}. Faktura pojawi się po zakończeniu naprawy.`);
+          setKomunikat(
+            `Zlecenie #${zlec.id_zlecenia} (${zlec.pojazd}) ma obecnie status: ${zlec.status}. Faktura pojawi się po zakończeniu naprawy.`
+          );
         }
       } else {
         setFaktura(data);
@@ -155,21 +158,22 @@ export default function App() {
     <>
       <header className="navbar">
         <div className="navbar-inner">
-          <h1>Warsztat Samochodowy</h1>
-          <div className="tabs">
-            <button
-              className={`tab-btn ${widok === "klient" ? "active" : ""}`}
-              onClick={() => { wyczyscAlerty(); setWidok("klient"); }}
-            >
-              Strefa Klienta
-            </button>
-            <button
-              className={`tab-btn ${widok === "pracownik" ? "active" : ""}`}
-              onClick={() => { wyczyscAlerty(); setWidok("pracownik"); }}
-            >
-              Panel Pracownika
-            </button>
-          </div>
+          <h1>
+            {czyPanelPracownika
+              ? "Warsztat Samochodowy — Panel Pracownika"
+              : "Warsztat Samochodowy — Strefa Klienta"}
+          </h1>
+          <a
+            href={czyPanelPracownika ? "/klient" : "/pracownik"}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="tab-btn active"
+            style={{ textDecoration: "none" }}
+          >
+            {czyPanelPracownika
+              ? "Otwórz Strefę Klienta w nowej karcie ↗"
+              : "Otwórz Panel Pracownika w nowej karcie ↗"}
+          </a>
         </div>
       </header>
 
@@ -177,7 +181,7 @@ export default function App() {
         {komunikat && <div className="alert alert-success">{komunikat}</div>}
         {blad && <div className="alert alert-error">Błąd: {blad}</div>}
 
-        {widok === "klient" ? (
+        {!czyPanelPracownika ? (
           <div className="grid-2">
             <section className="card">
               <div className="card-header">
@@ -264,7 +268,9 @@ export default function App() {
             <section className="card">
               <div className="card-header">
                 <h2>Kolejka zleceń warsztatowych</h2>
-                <button className="btn-secondary" onClick={odswiezDane}>Odśwież</button>
+                <button className="btn-secondary" onClick={odswiezDane}>
+                  Odśwież
+                </button>
               </div>
               <table>
                 <thead>
@@ -280,7 +286,9 @@ export default function App() {
                 <tbody>
                   {zlecenia.map((z) => (
                     <tr key={z.id_zlecenia}>
-                      <td><strong>#{z.id_zlecenia}</strong></td>
+                      <td>
+                        <strong>#{z.id_zlecenia}</strong>
+                      </td>
                       <td>{z.pojazd}</td>
                       <td>{z.opis_usterki}</td>
                       <td>{z.mechanik}</td>
@@ -384,9 +392,13 @@ export default function App() {
                   <tbody>
                     {mechanicy.map((m) => (
                       <tr key={m.id_pracownika}>
-                        <td><strong>{m.mechanik}</strong></td>
+                        <td>
+                          <strong>{m.mechanik}</strong>
+                        </td>
                         <td>{m.kierownik}</td>
-                        <td><span className="pill">{m.aktywne_zlecenia}</span></td>
+                        <td>
+                          <span className="pill">{m.aktywne_zlecenia}</span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
