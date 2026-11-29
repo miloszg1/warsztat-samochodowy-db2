@@ -23,6 +23,11 @@ CREATE OR REPLACE PACKAGE PKG_WARSZTAT AS
         p_nowy_status IN VARCHAR2
     );
 
+    PROCEDURE GENERUJ_FAKTURE(
+        p_id_zlecenia IN NUMBER,
+        p_kwota_netto IN NUMBER DEFAULT NULL
+    );
+
     PROCEDURE WALORYZUJ_CENY_CZESCI(
         p_procent_zmiany IN NUMBER,
         p_zaktualizowane OUT NUMBER
@@ -139,6 +144,38 @@ CREATE OR REPLACE PACKAGE BODY PKG_WARSZTAT AS
             data_zakonczenia = CASE WHEN p_nowy_status = 'ZAKONCZONE' THEN SYSDATE ELSE data_zakonczenia END
         WHERE id_zlecenia = p_id_zlecenia;
     END ZMIEN_STATUS_ZLECENIA;
+
+    PROCEDURE GENERUJ_FAKTURE(
+        p_id_zlecenia IN NUMBER,
+        p_kwota_netto IN NUMBER DEFAULT NULL
+    ) IS
+        v_netto NUMBER(10,2);
+        v_brutto NUMBER(10,2);
+        v_istnieje NUMBER;
+    BEGIN
+        SELECT COUNT(*) INTO v_istnieje FROM FAKTURY WHERE id_zlecenia = p_id_zlecenia;
+        IF v_istnieje > 0 THEN
+            RETURN;
+        END IF;
+
+        IF p_kwota_netto IS NOT NULL THEN
+            v_netto := p_kwota_netto;
+        ELSE
+            SELECT NVL(koszt_calkowity, 0) INTO v_netto FROM ZLECENIA WHERE id_zlecenia = p_id_zlecenia;
+        END IF;
+
+        v_brutto := ROUND(v_netto * 1.23, 2);
+
+        INSERT INTO FAKTURY (id_zlecenia, numer_faktury, data_wystawienia, kwota_netto, kwota_brutto, status_platnosci)
+        VALUES (
+            p_id_zlecenia,
+            'FV/' || TO_CHAR(SYSDATE, 'YYYY/MM') || '/' || LPAD(p_id_zlecenia, 4, '0'),
+            SYSDATE,
+            v_netto,
+            v_brutto,
+            'NIEOPLACONA'
+        );
+    END GENERUJ_FAKTURE;
 
     PROCEDURE WALORYZUJ_CENY_CZESCI(
         p_procent_zmiany IN NUMBER,
