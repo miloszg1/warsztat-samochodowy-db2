@@ -1,24 +1,32 @@
--- 1. PRACOWNICY (Kierownik + 6 mechaników różnych specjalizacji)
+-- 1. PRACOWNICY (3 kierowników działów + 6 mechaników)
+-- Kierownicy (ID 1, 2, 3)
 INSERT INTO PRACOWNICY (imie, nazwisko, stanowisko, stawka_godz, id_kierownika)
-VALUES ('Marek', 'Kowalski', 'Kierownik warsztatu', 130.00, NULL);
+VALUES ('Marek', 'Kowalski', 'Kierownik serwisu mechanicznego', 135.00, NULL);
 
+INSERT INTO PRACOWNICY (imie, nazwisko, stanowisko, stawka_godz, id_kierownika)
+VALUES ('Grzegorz', 'Mazurkiewicz', 'Kierownik działu elektromechaniki i diagnostyki', 130.00, NULL);
+
+INSERT INTO PRACOWNICY (imie, nazwisko, stanowisko, stawka_godz, id_kierownika)
+VALUES ('Dariusz', 'Kaczmarek', 'Kierownik serwisu klimatyzacji i podwozia', 125.00, 1);
+
+-- Mechanicy przypisani do poszczególnych kierowników (ID 4 - 9)
 INSERT INTO PRACOWNICY (imie, nazwisko, stanowisko, stawka_godz, id_kierownika)
 VALUES ('Tomasz', 'Nowak', 'Starszy mechanik', 105.00, 1);
-
-INSERT INTO PRACOWNICY (imie, nazwisko, stanowisko, stawka_godz, id_kierownika)
-VALUES ('Piotr', 'Wiśniewski', 'Elektromechanik', 110.00, 1);
-
-INSERT INTO PRACOWNICY (imie, nazwisko, stanowisko, stawka_godz, id_kierownika)
-VALUES ('Krzysztof', 'Wójcik', 'Diagnosta samochodowy', 100.00, 1);
 
 INSERT INTO PRACOWNICY (imie, nazwisko, stanowisko, stawka_godz, id_kierownika)
 VALUES ('Michał', 'Kamiński', 'Mechanik układów napędowych', 95.00, 1);
 
 INSERT INTO PRACOWNICY (imie, nazwisko, stanowisko, stawka_godz, id_kierownika)
-VALUES ('Paweł', 'Lewandowski', 'Specjalista klimatyzacji i wulkanizacji', 90.00, 1);
+VALUES ('Piotr', 'Wiśniewski', 'Elektromechanik', 110.00, 2);
 
 INSERT INTO PRACOWNICY (imie, nazwisko, stanowisko, stawka_godz, id_kierownika)
-VALUES ('Adam', 'Dąbrowski', 'Młodszy mechanik', 80.00, 2);
+VALUES ('Krzysztof', 'Wójcik', 'Diagnosta samochodowy', 100.00, 2);
+
+INSERT INTO PRACOWNICY (imie, nazwisko, stanowisko, stawka_godz, id_kierownika)
+VALUES ('Paweł', 'Lewandowski', 'Specjalista klimatyzacji i wulkanizacji', 90.00, 3);
+
+INSERT INTO PRACOWNICY (imie, nazwisko, stanowisko, stawka_godz, id_kierownika)
+VALUES ('Adam', 'Dąbrowski', 'Młodszy mechanik', 80.00, 3);
 
 -- 2. KLIENCI (6 klientów indywidualnych i firmowych)
 INSERT INTO KLIENCI (imie, nazwisko, telefon, email, nip)
@@ -124,23 +132,23 @@ DECLARE
     v_id_zlec3 NUMBER;
     v_zmienione NUMBER;
 BEGIN
-    -- Zlecenie #1: zakończone z automatyczną fakturą
-    PKG_WARSZTAT.UTWORZ_ZLECENIE(1, 2, 'Piszczące hamulce z przodu i przegląd', v_id_zlec1);
+    -- Zlecenie #1: zakończone z automatyczną fakturą (mechanik ID 4 - Tomasz Nowak)
+    PKG_WARSZTAT.UTWORZ_ZLECENIE(1, 4, 'Piszczące hamulce z przodu i przegląd', v_id_zlec1);
     PKG_WARSZTAT.ZMIEN_STATUS_ZLECENIA(v_id_zlec1, 'W_TRAKCIE');
     INSERT INTO ZLECENIA_USLUGI VALUES (v_id_zlec1, 1, 1, 250.00);
     PKG_WARSZTAT.DODAJ_CZESC_DO_ZLECENIA(v_id_zlec1, 1, 1);
     PKG_WARSZTAT.ZMIEN_STATUS_ZLECENIA(v_id_zlec1, 'ZAKONCZONE');
 
-    -- Zlecenie #2: obecnie w trakcie naprawy
-    PKG_WARSZTAT.UTWORZ_ZLECENIE(3, 3, 'Błąd check engine oraz wymiana oleju z filtrami', v_id_zlec2);
+    -- Zlecenie #2: obecnie w trakcie naprawy (mechanik ID 6 - Piotr Wiśniewski)
+    PKG_WARSZTAT.UTWORZ_ZLECENIE(3, 6, 'Błąd check engine oraz wymiana oleju z filtrami', v_id_zlec2);
     PKG_WARSZTAT.ZMIEN_STATUS_ZLECENIA(v_id_zlec2, 'W_TRAKCIE');
     INSERT INTO ZLECENIA_USLUGI VALUES (v_id_zlec2, 2, 1, 150.00);
     INSERT INTO ZLECENIA_USLUGI VALUES (v_id_zlec2, 3, 1, 180.00);
     PKG_WARSZTAT.DODAJ_CZESC_DO_ZLECENIA(v_id_zlec2, 2, 1);
     PKG_WARSZTAT.DODAJ_CZESC_DO_ZLECENIA(v_id_zlec2, 3, 1);
 
-    -- Zlecenie #3: nowe oczekujące na przyjęcie na stanowisko
-    PKG_WARSZTAT.UTWORZ_ZLECENIE(6, 5, 'Wymiana kompletnego rozrządu przy 180 tys. km', v_id_zlec3);
+    -- Zlecenie #3: nowe oczekujące na przyjęcie (mechanik ID 8 - Paweł Lewandowski)
+    PKG_WARSZTAT.UTWORZ_ZLECENIE(6, 8, 'Serwis i odgrzybianie klimatyzacji oraz geometria', v_id_zlec3);
 
     -- Przykładowa waloryzacja cen części o 3%
     PKG_WARSZTAT.WALORYZUJ_CENY_CZESCI(3, v_zmienione);
