@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import "./App.css";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -13,7 +14,10 @@ export default function App() {
   const [komunikat, setKomunikat] = useState(null);
   const [blad, setBlad] = useState(null);
 
-  const wyczyscAlerty = () => { setKomunikat(null); setBlad(null); };
+  const wyczyscAlerty = () => {
+    setKomunikat(null);
+    setBlad(null);
+  };
 
   const pobierzMechanikow = async () => {
     try {
@@ -26,7 +30,9 @@ export default function App() {
     }
   };
 
-  useEffect(() => { pobierzMechanikow(); }, []);
+  useEffect(() => {
+    pobierzMechanikow();
+  }, []);
 
   const handleUtworzZlecenie = async (e) => {
     e.preventDefault();
@@ -43,7 +49,7 @@ export default function App() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Nie udało się utworzyć zlecenia");
-      setKomunikat("Utworzono zlecenie #" + data.id_zlecenia + " (status: " + data.status + ")");
+      setKomunikat(`Utworzono zlecenie #${data.id_zlecenia} (status: ${data.status})`);
       setIdZlecenia(data.id_zlecenia);
       setOpisUsterki("");
       pobierzMechanikow();
@@ -63,7 +69,7 @@ export default function App() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Błąd zmiany statusu");
-      setKomunikat("Zlecenie #" + data.id_zlecenia + " zmieniło status na " + data.nowy_status);
+      setKomunikat(`Zlecenie #${data.id_zlecenia} zmieniło status na ${data.nowy_status}`);
       pobierzMechanikow();
       if (data.nowy_status === "ZAKONCZONE") await pobierzFakture(data.id_zlecenia);
     } catch (err) {
@@ -79,7 +85,7 @@ export default function App() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Błąd pobierania faktury");
       if (!data.numer_faktury) {
-        setKomunikat("Brak faktury dla zlecenia #" + id);
+        setKomunikat(`Brak faktury dla zlecenia #${id}`);
       } else {
         setFaktura(data);
       }
@@ -89,57 +95,145 @@ export default function App() {
   };
 
   return (
-    <div style={{ maxWidth: 860, margin: "2rem auto", fontFamily: "system-ui, sans-serif", padding: "0 1rem" }}>
-      <h1>Warsztat Samochodowy - Panel Oracle PL/SQL</h1>
-      {komunikat && <div style={{ padding: "0.75rem", background: "#e6f4ea", border: "1px solid #34a853", marginBottom: "1rem" }}>{komunikat}</div>}
-      {blad && <div style={{ padding: "0.75rem", background: "#fce8e6", border: "1px solid #d93025", marginBottom: "1rem" }}>Błąd: {blad}</div>}
+    <>
+      <header className="navbar">
+        <div className="navbar-inner">
+          <h1>Warsztat Samochodowy</h1>
+          <span className="navbar-badge">Oracle 21c PL/SQL + FastAPI</span>
+        </div>
+      </header>
 
-      <section style={{ marginBottom: "2rem" }}>
-        <h2>1. Obciążenie mechaników</h2>
-        <button onClick={pobierzMechanikow}>Odśwież</button>
-        <table border="1" cellPadding="8" style={{ width: "100%", borderCollapse: "collapse", marginTop: "0.5rem" }}>
-          <thead><tr><th>ID</th><th>Mechanik</th><th>Kierownik</th><th>Aktywne zlecenia</th></tr></thead>
-          <tbody>
-            {mechanicy.map((m) => (
-              <tr key={m.id_pracownika}>
-                <td>{m.id_pracownika}</td><td>{m.mechanik}</td><td>{m.kierownik}</td><td>{m.aktywne_zlecenia}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      <main className="container">
+        {komunikat && <div className="alert alert-success">{komunikat}</div>}
+        {blad && <div className="alert alert-error">Błąd: {blad}</div>}
 
-      <section style={{ marginBottom: "2rem", padding: "1rem", border: "1px solid #ddd" }}>
-        <h2>2. Nowe zlecenie</h2>
-        <form onSubmit={handleUtworzZlecenie} style={{ display: "grid", gap: "0.75rem" }}>
-          <label>ID Pojazdu: <input type="number" value={idPojazdu} onChange={(e) => setIdPojazdu(e.target.value)} required /></label>
-          <label>ID Mechanika: <input type="number" value={idMechanika} onChange={(e) => setIdMechanika(e.target.value)} required /></label>
-          <label>Opis usterki: <input type="text" value={opisUsterki} onChange={(e) => setOpisUsterki(e.target.value)} required /></label>
-          <button type="submit">Utwórz zlecenie</button>
-        </form>
-      </section>
-
-      <section style={{ padding: "1rem", border: "1px solid #ddd" }}>
-        <h2>3. Status zlecenia i automatyczna faktura</h2>
-        <form onSubmit={handleZmienStatus} style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-          <label>ID Zlecenia: <input type="number" value={idZlecenia} onChange={(e) => setIdZlecenia(e.target.value)} required /></label>
-          <select value={nowyStatus} onChange={(e) => setNowyStatus(e.target.value)}>
-            <option value="W_TRAKCIE">W_TRAKCIE</option>
-            <option value="ZAKONCZONE">ZAKONCZONE (auto-faktura)</option>
-            <option value="ANULOWANE">ANULOWANE</option>
-          </select>
-          <button type="submit">Zmień status</button>
-          <button type="button" onClick={() => pobierzFakture(idZlecenia)}>Pobierz fakturę</button>
-        </form>
-        {faktura && (
-          <div style={{ marginTop: "1rem", padding: "1rem", background: "#f8f9fa", border: "1px solid #ccc" }}>
-            <h3>Faktura {faktura.numer_faktury}</h3>
-            <p>Kwota netto: {faktura.kwota_netto.toFixed(2)} zł</p>
-            <p>Kwota brutto (23% VAT): {faktura.kwota_brutto.toFixed(2)} zł</p>
-            <p>Status płatności: {faktura.status_platnosci}</p>
+        <section className="card">
+          <div className="card-header">
+            <h2>1. Obciążenie mechaników</h2>
+            <button className="btn-secondary" onClick={pobierzMechanikow}>
+              Odśwież
+            </button>
           </div>
-        )}
-      </section>
-    </div>
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Mechanik</th>
+                <th>Kierownik</th>
+                <th>Aktywne zlecenia</th>
+              </tr>
+            </thead>
+            <tbody>
+              {mechanicy.map((m) => (
+                <tr key={m.id_pracownika}>
+                  <td>#{m.id_pracownika}</td>
+                  <td><strong>{m.mechanik}</strong></td>
+                  <td>{m.kierownik}</td>
+                  <td>
+                    <span className="pill">{m.aktywne_zlecenia}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <div className="grid-2">
+          <section className="card">
+            <div className="card-header">
+              <h2>2. Nowe zlecenie</h2>
+            </div>
+            <form onSubmit={handleUtworzZlecenie} className="form-grid">
+              <div className="form-group">
+                <label>ID Pojazdu</label>
+                <input
+                  type="number"
+                  value={idPojazdu}
+                  onChange={(e) => setIdPojazdu(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>ID Mechanika</label>
+                <input
+                  type="number"
+                  value={idMechanika}
+                  onChange={(e) => setIdMechanika(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>Opis usterki</label>
+                <input
+                  type="text"
+                  placeholder="np. Wymiana oleju i filtrów"
+                  value={opisUsterki}
+                  onChange={(e) => setOpisUsterki(e.target.value)}
+                  required
+                />
+              </div>
+              <button type="submit" className="btn-primary">
+                Utwórz zlecenie
+              </button>
+            </form>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <h2>3. Status zlecenia i faktura</h2>
+            </div>
+            <form onSubmit={handleZmienStatus} className="form-grid">
+              <div className="form-group">
+                <label>ID Zlecenia</label>
+                <input
+                  type="number"
+                  value={idZlecenia}
+                  onChange={(e) => setIdZlecenia(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>Docelowy status</label>
+                <select value={nowyStatus} onChange={(e) => setNowyStatus(e.target.value)}>
+                  <option value="W_TRAKCIE">W_TRAKCIE</option>
+                  <option value="ZAKONCZONE">ZAKONCZONE (auto-faktura)</option>
+                  <option value="ANULOWANE">ANULOWANE</option>
+                </select>
+              </div>
+              <div className="btn-row">
+                <button type="submit" className="btn-primary">
+                  Zmień status
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => pobierzFakture(idZlecenia)}
+                >
+                  Pobierz fakturę
+                </button>
+              </div>
+            </form>
+
+            {faktura && (
+              <div className="invoice-box">
+                <h3>Faktura {faktura.numer_faktury}</h3>
+                <div className="invoice-row">
+                  <span>Kwota netto:</span>
+                  <span>{faktura.kwota_netto.toFixed(2)} zł</span>
+                </div>
+                <div className="invoice-row invoice-total">
+                  <span>Kwota brutto (23% VAT):</span>
+                  <span>{faktura.kwota_brutto.toFixed(2)} zł</span>
+                </div>
+                <div className="invoice-row">
+                  <span>Status płatności:</span>
+                  <span>{faktura.status_platnosci}</span>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      </main>
+    </>
   );
 }
