@@ -16,6 +16,7 @@ export default function App() {
   const [idMechanika, setIdMechanika] = useState("");
   const [opisUsterki, setOpisUsterki] = useState("");
   const [szukaneIdZlecenia, setSzukaneIdZlecenia] = useState(1);
+  const [podgladZlecenia, setPodgladZlecenia] = useState(null);
   const [faktura, setFaktura] = useState(null);
 
   // Formularz pracownika (dodawanie części)
@@ -133,20 +134,19 @@ export default function App() {
     e.preventDefault();
     wyczyscAlerty();
     setFaktura(null);
+    setPodgladZlecenia(null);
+
+    const zlec = zlecenia.find((z) => z.id_zlecenia === Number(szukaneIdZlecenia));
+    if (!zlec) {
+      setBlad(`Nie znaleziono zlecenia o numerze #${szukaneIdZlecenia}.`);
+      return;
+    }
+    setPodgladZlecenia(zlec);
+
     try {
       const res = await fetch(`${API_URL}/zlecenia/${szukaneIdZlecenia}/faktura`);
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Błąd sprawdzania zlecenia");
-      if (!data.numer_faktury) {
-        const zlec = zlecenia.find((z) => z.id_zlecenia === Number(szukaneIdZlecenia));
-        if (!zlec) {
-          setBlad(`Nie znaleziono zlecenia #${szukaneIdZlecenia}.`);
-        } else {
-          setKomunikat(
-            `Zlecenie #${zlec.id_zlecenia} (${zlec.pojazd}) ma obecnie status: ${zlec.status}. Faktura pojawi się po zakończeniu naprawy.`
-          );
-        }
-      } else {
+      if (res.ok && data.numer_faktury) {
         setFaktura(data);
       }
     } catch (err) {
@@ -154,15 +154,31 @@ export default function App() {
     }
   };
 
+  // Statystyki KPI dla Panelu Pracownika
+  const liczbaNowych = zlecenia.filter((z) => z.status === "NOWE").length;
+  const liczbaWTrakcie = zlecenia.filter((z) => z.status === "W_TRAKCIE").length;
+  const liczbaZakonczonych = zlecenia.filter((z) => z.status === "ZAKONCZONE").length;
+  const niskieStany = czesci.filter((c) => c.stan_magazynowy <= 8).length;
+
   return (
     <>
       <header className="navbar">
         <div className="navbar-inner">
-          <h1>
-            {czyPanelPracownika
-              ? "Warsztat Samochodowy — Panel Pracownika"
-              : "Warsztat Samochodowy — Strefa Klienta"}
-          </h1>
+          <div className="brand-box">
+            <div className="brand-icon">{czyPanelPracownika ? "🔧" : "🚗"}</div>
+            <div>
+              <h1>
+                {czyPanelPracownika
+                  ? "AutoSerwis Pro — Panel Pracownika"
+                  : "AutoSerwis Pro — Strefa Klienta"}
+              </h1>
+              <div className="navbar-subtitle">
+                {czyPanelPracownika
+                  ? "Zarządzanie zleceniami, magazynem i obciążeniem stanowisk"
+                  : "Rezerwacja wizyt online i podgląd statusu naprawy"}
+              </div>
+            </div>
+          </div>
           <span className="navbar-badge">
             {czyPanelPracownika ? "Panel Warsztatowy" : "Portal Obsługi Klienta"}
           </span>
@@ -170,8 +186,8 @@ export default function App() {
       </header>
 
       <main className="container">
-        {komunikat && <div className="alert alert-success">{komunikat}</div>}
-        {blad && <div className="alert alert-error">Błąd: {blad}</div>}
+        {komunikat && <div className="alert alert-success">✓ {komunikat}</div>}
+        {blad && <div className="alert alert-error">⚠ Błąd: {blad}</div>}
 
         {!czyPanelPracownika ? (
           <div className="grid-2">
@@ -191,38 +207,38 @@ export default function App() {
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Preferowany mechanik</label>
+                  <label>Preferowany specjalista</label>
                   <select value={idMechanika} onChange={(e) => setIdMechanika(e.target.value)} required>
                     {mechanicy.map((m) => (
                       <option key={m.id_pracownika} value={m.id_pracownika}>
-                        {m.mechanik} (aktywne: {m.aktywne_zlecenia})
+                        {m.mechanik} (aktywne zlecenia: {m.aktywne_zlecenia})
                       </option>
                     ))}
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Opis problemu z autem</label>
+                  <label>Opis problemu z pojazdem</label>
                   <input
                     type="text"
-                    placeholder="np. Stuki w zawieszeniu, wymiana oleju"
+                    placeholder="np. Stuki w przednim zawieszeniu, serwis olejowy"
                     value={opisUsterki}
                     onChange={(e) => setOpisUsterki(e.target.value)}
                     required
                   />
                 </div>
                 <button type="submit" className="btn-primary">
-                  Wyślij zgłoszenie
+                  Wyślij zgłoszenie serwisowe
                 </button>
               </form>
             </section>
 
             <section className="card">
               <div className="card-header">
-                <h2>Sprawdź status naprawy i fakturę</h2>
+                <h2>Status naprawy i dokumenty</h2>
               </div>
               <form onSubmit={sprawdzZlecenieKlienta} className="form-grid">
                 <div className="form-group">
-                  <label>Podaj numer swojego zlecenia (#)</label>
+                  <label>Numer Twojego zlecenia (#)</label>
                   <input
                     type="number"
                     min="1"
@@ -232,24 +248,77 @@ export default function App() {
                   />
                 </div>
                 <button type="submit" className="btn-primary">
-                  Sprawdź status / Pobierz fakturę
+                  Sprawdź postęp prac
                 </button>
               </form>
 
+              {podgladZlecenia && (
+                <div className="status-card">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <strong>Zlecenie #{podgladZlecenia.id_zlecenia} — {podgladZlecenia.pojazd}</strong>
+                    <span className={`status-badge status-${podgladZlecenia.status}`}>
+                      {podgladZlecenia.status}
+                    </span>
+                  </div>
+                  <p style={{ fontSize: "0.85rem", color: "#475569", marginTop: "0.35rem" }}>
+                    Prowadzący: <strong>{podgladZlecenia.mechanik}</strong> • Usterka: {podgladZlecenia.opis_usterki}
+                  </p>
+
+                  {podgladZlecenia.status !== "ANULOWANE" && (
+                    <div className="stepper">
+                      <div className={`step ${podgladZlecenia.status === "NOWE" ? "current" : "done"}`}>
+                        1. Przyjęto
+                      </div>
+                      <div
+                        className={`step ${
+                          podgladZlecenia.status === "W_TRAKCIE"
+                            ? "current"
+                            : podgladZlecenia.status === "ZAKONCZONE"
+                            ? "done"
+                            : ""
+                        }`}
+                      >
+                        2. W naprawie
+                      </div>
+                      <div className={`step ${podgladZlecenia.status === "ZAKONCZONE" ? "current" : ""}`}>
+                        3. Gotowe
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ fontSize: "0.88rem", color: "#0f172a" }}>
+                    Bieżąca wartość części i usług: <strong>{podgladZlecenia.koszt_calkowity.toFixed(2)} zł netto</strong>
+                  </div>
+                </div>
+              )}
+
               {faktura && (
                 <div className="invoice-box">
-                  <h3>Faktura {faktura.numer_faktury}</h3>
+                  <div className="invoice-header">
+                    <h3>Faktura VAT {faktura.numer_faktury}</h3>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => window.print()}
+                    >
+                      Drukuj PDF
+                    </button>
+                  </div>
                   <div className="invoice-row">
-                    <span>Kwota netto:</span>
+                    <span>Wartość netto:</span>
                     <span>{faktura.kwota_netto.toFixed(2)} zł</span>
                   </div>
+                  <div className="invoice-row">
+                    <span>Podatek VAT (23%):</span>
+                    <span>{(faktura.kwota_brutto - faktura.kwota_netto).toFixed(2)} zł</span>
+                  </div>
                   <div className="invoice-row invoice-total">
-                    <span>Do zapłaty brutto (23% VAT):</span>
+                    <span>Razem do zapłaty:</span>
                     <span>{faktura.kwota_brutto.toFixed(2)} zł</span>
                   </div>
-                  <div className="invoice-row">
-                    <span>Status płatności:</span>
-                    <span>{faktura.status_platnosci}</span>
+                  <div className="invoice-row" style={{ marginTop: "0.35rem" }}>
+                    <span>Status rozliczenia:</span>
+                    <strong>{faktura.status_platnosci}</strong>
                   </div>
                 </div>
               )}
@@ -257,68 +326,91 @@ export default function App() {
           </div>
         ) : (
           <>
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <span className="kpi-label">Nowe zgłoszenia</span>
+                <span className="kpi-value">{liczbaNowych}</span>
+              </div>
+              <div className="kpi-card amber">
+                <span className="kpi-label">W trakcie naprawy</span>
+                <span className="kpi-value">{liczbaWTrakcie}</span>
+              </div>
+              <div className="kpi-card green">
+                <span className="kpi-label">Zakończone (Faktura)</span>
+                <span className="kpi-value">{liczbaZakonczonych}</span>
+              </div>
+              <div className="kpi-card red">
+                <span className="kpi-label">Niski stan części</span>
+                <span className="kpi-value">{niskieStany}</span>
+              </div>
+            </div>
+
             <section className="card">
               <div className="card-header">
                 <h2>Kolejka zleceń warsztatowych</h2>
-                <button className="btn-secondary" onClick={odswiezDane}>
-                  Odśwież
+                <button className="btn-secondary btn-sm" onClick={odswiezDane}>
+                  Odśwież listę
                 </button>
               </div>
-              <table>
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Pojazd</th>
-                    <th>Usterka</th>
-                    <th>Mechanik</th>
-                    <th>Status</th>
-                    <th>Akcje</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {zlecenia.map((z) => (
-                    <tr key={z.id_zlecenia}>
-                      <td>
-                        <strong>#{z.id_zlecenia}</strong>
-                      </td>
-                      <td>{z.pojazd}</td>
-                      <td>{z.opis_usterki}</td>
-                      <td>{z.mechanik}</td>
-                      <td>
-                        <span className={`status-badge status-${z.status}`}>{z.status}</span>
-                      </td>
-                      <td>
-                        <div className="btn-row">
-                          {z.status === "NOWE" && (
-                            <button
-                              className="btn-primary"
-                              onClick={() => handleZmienStatus(z.id_zlecenia, "W_TRAKCIE")}
-                            >
-                              Rozpocznij
-                            </button>
-                          )}
-                          {z.status === "W_TRAKCIE" && (
-                            <button
-                              className="btn-primary"
-                              onClick={() => handleZmienStatus(z.id_zlecenia, "ZAKONCZONE")}
-                            >
-                              Zakończ (Faktura)
-                            </button>
-                          )}
-                          {(z.status === "NOWE" || z.status === "W_TRAKCIE") && (
-                            <button
-                              className="btn-secondary"
-                              onClick={() => handleZmienStatus(z.id_zlecenia, "ANULOWANE")}
-                            >
-                              Anuluj
-                            </button>
-                          )}
-                        </div>
-                      </td>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Pojazd</th>
+                      <th>Opis usterki</th>
+                      <th>Mechanik</th>
+                      <th>Koszt netto</th>
+                      <th>Status</th>
+                      <th>Akcje</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {zlecenia.map((z) => (
+                      <tr key={z.id_zlecenia}>
+                        <td>
+                          <strong>#{z.id_zlecenia}</strong>
+                        </td>
+                        <td>{z.pojazd}</td>
+                        <td>{z.opis_usterki}</td>
+                        <td>{z.mechanik}</td>
+                        <td>{z.koszt_calkowity.toFixed(2)} zł</td>
+                        <td>
+                          <span className={`status-badge status-${z.status}`}>{z.status}</span>
+                        </td>
+                        <td>
+                          <div className="btn-row">
+                            {z.status === "NOWE" && (
+                              <button
+                                className="btn-primary btn-sm"
+                                onClick={() => handleZmienStatus(z.id_zlecenia, "W_TRAKCIE")}
+                              >
+                                Rozpocznij
+                              </button>
+                            )}
+                            {z.status === "W_TRAKCIE" && (
+                              <button
+                                className="btn-primary btn-sm"
+                                onClick={() => handleZmienStatus(z.id_zlecenia, "ZAKONCZONE")}
+                              >
+                                Zakończ (Faktura)
+                              </button>
+                            )}
+                            {(z.status === "NOWE" || z.status === "W_TRAKCIE") && (
+                              <button
+                                className="btn-secondary btn-sm"
+                                onClick={() => handleZmienStatus(z.id_zlecenia, "ANULOWANE")}
+                              >
+                                Anuluj
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
 
             <div className="grid-2">
@@ -348,7 +440,7 @@ export default function App() {
                     >
                       {czesci.map((c) => (
                         <option key={c.id_czesci} value={c.id_czesci}>
-                          {c.nazwa} — {c.cena_netto} zł (stan: {c.stan_magazynowy} szt.)
+                          {c.nazwa} — {c.cena_netto.toFixed(2)} zł (stan: {c.stan_magazynowy} szt.)
                         </option>
                       ))}
                     </select>
@@ -373,28 +465,30 @@ export default function App() {
                 <div className="card-header">
                   <h2>Obciążenie mechaników</h2>
                 </div>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Mechanik</th>
-                      <th>Kierownik</th>
-                      <th>Aktywne</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {mechanicy.map((m) => (
-                      <tr key={m.id_pracownika}>
-                        <td>
-                          <strong>{m.mechanik}</strong>
-                        </td>
-                        <td>{m.kierownik}</td>
-                        <td>
-                          <span className="pill">{m.aktywne_zlecenia}</span>
-                        </td>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Mechanik</th>
+                        <th>Kierownik</th>
+                        <th>Aktywne</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {mechanicy.map((m) => (
+                        <tr key={m.id_pracownika}>
+                          <td>
+                            <strong>{m.mechanik}</strong>
+                          </td>
+                          <td>{m.kierownik}</td>
+                          <td>
+                            <span className="pill">{m.aktywne_zlecenia}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </section>
             </div>
           </>
