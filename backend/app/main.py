@@ -36,6 +36,60 @@ class StatusUpdate(BaseModel):
 class WaloryzacjaRequest(BaseModel):
     procent_zmiany: float
 
+@app.get("/pojazdy")
+def lista_pojazdow():
+    with get_db_cursor() as cur:
+        cur.execute("""
+            SELECT p.id_pojazdu, p.nr_rejestracyjny, p.marka, p.model, k.imie || ' ' || k.nazwisko
+            FROM POJAZDY p
+            JOIN KLIENCI k ON p.id_klienta = k.id_klienta
+            ORDER BY p.id_pojazdu
+        """)
+        return [
+            {
+                "id_pojazdu": r[0],
+                "etykieta": f"{r[1]} — {r[2]} {r[3]} ({r[4]})",
+            }
+            for r in cur.fetchall()
+        ]
+
+@app.get("/czesci")
+def lista_czesci():
+    with get_db_cursor() as cur:
+        cur.execute("SELECT id_czesci, nazwa, stan_magazynowy, cena_netto FROM CZESCI ORDER BY id_czesci")
+        return [
+            {
+                "id_czesci": r[0],
+                "nazwa": r[1],
+                "stan_magazynowy": r[2],
+                "cena_netto": float(r[3]),
+            }
+            for r in cur.fetchall()
+        ]
+
+@app.get("/zlecenia")
+def lista_zlecen():
+    with get_db_cursor() as cur:
+        cur.execute("""
+            SELECT z.id_zlecenia, p.nr_rejestracyjny || ' ' || p.marka || ' ' || p.model,
+                   m.imie || ' ' || m.nazwisko, z.status, z.opis_usterki, z.koszt_calkowity
+            FROM ZLECENIA z
+            JOIN POJAZDY p ON z.id_pojazdu = p.id_pojazdu
+            JOIN PRACOWNICY m ON z.id_mechanika = m.id_pracownika
+            ORDER BY z.id_zlecenia DESC
+        """)
+        return [
+            {
+                "id_zlecenia": r[0],
+                "pojazd": r[1],
+                "mechanik": r[2],
+                "status": r[3],
+                "opis_usterki": r[4],
+                "koszt_calkowity": float(r[5]),
+            }
+            for r in cur.fetchall()
+        ]
+
 @app.post("/zlecenia", status_code=201)
 def utworz_zlecenie(payload: ZlecenieCreate):
     with get_db_cursor() as cur:

@@ -241,3 +241,58 @@ button:active {
   font-weight: 700;
   color: #0f172a;
 }
+
+.tabs {
+  display: flex;
+  gap: 0.5rem;
+  background-color: rgba(255, 255, 255, 0.1);
+  padding: 0.35rem;
+  border-radius: 0.6rem;
+}
+
+.tab-btn {
+  background: transparent;
+  color: #cbd5e1;
+  padding: 0.5rem 1rem;
+  border-radius: 0.45rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.tab-btn:hover {
+  color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.tab-btn.active {
+  background-color: #3b82f6;
+  color: #ffffff;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 0.25rem 0.65rem;
+  border-radius: 9999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.status-NOWE {
+  background-color: #e0f2fe;
+  color: #0369a1;
+}
+
+.status-W_TRAKCIE {
+  background-color: #fef3c7;
+  color: #b45309;
+}
+
+.status-ZAKONCZONE {
+  background-color: #dcfce7;
+  color: #15803d;
+}
+
+.status-ANULOWANE {
+  background-color: #fee2e2;
+  color: #b91c1c;
+}
