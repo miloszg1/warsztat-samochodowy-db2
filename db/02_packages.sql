@@ -1,4 +1,8 @@
 CREATE OR REPLACE PACKAGE PKG_WARSZTAT AS
+    c_err_zlec_zamkniete CONSTANT NUMBER := -20001;
+    c_err_brak_czesci    CONSTANT NUMBER := -20002;
+    c_err_status         CONSTANT NUMBER := -20003;
+
     PROCEDURE UTWORZ_ZLECENIE(
         p_id_pojazdu IN NUMBER,
         p_id_mechanika IN NUMBER,
@@ -58,36 +62,30 @@ CREATE OR REPLACE PACKAGE BODY PKG_WARSZTAT AS
         p_id_czesci IN NUMBER,
         p_ilosc IN NUMBER
     ) IS
-        v_stan NUMBER;
         v_cena NUMBER(10,2);
-        v_status VARCHAR2(20);
+        v_istnieje NUMBER;
     BEGIN
-        SELECT status INTO v_status FROM ZLECENIA WHERE id_zlecenia = p_id_zlecenia;
-        IF v_status IN ('ZAKONCZONE', 'ANULOWANE') THEN
-            RAISE_APPLICATION_ERROR(-20001, 'Nie można dodać części do zakończonego lub anulowanego zlecenia.');
-        END IF;
-
-        SELECT stan_magazynowy, cena_netto INTO v_stan, v_cena
+        SELECT cena_netto INTO v_cena
         FROM CZESCI
-        WHERE id_czesci = p_id_czesci
-        FOR UPDATE;
-
-        IF v_stan < p_ilosc THEN
-            RAISE_APPLICATION_ERROR(-20002, 'Brak wystarczającej liczby sztuk części na magazynie.');
-        END IF;
-
-        UPDATE CZESCI
-        SET stan_magazynowy = stan_magazynowy - p_ilosc
         WHERE id_czesci = p_id_czesci;
 
-        MERGE INTO ZLECENIA_CZESCI zc
-        USING (SELECT p_id_zlecenia AS id_z, p_id_czesci AS id_c FROM dual) src
-        ON (zc.id_zlecenia = src.id_z AND zc.id_czesci = src.id_c)
-        WHEN MATCHED THEN
-            UPDATE SET zc.ilosc = zc.ilosc + p_ilosc
-        WHEN NOT MATCHED THEN
-            INSERT (id_zlecenia, id_czesci, ilosc, cena_jednostkowa)
+        SELECT COUNT(*) INTO v_istnieje
+        FROM ZLECENIA_CZESCI
+        WHERE id_zlecenia = p_id_zlecenia AND id_czesci = p_id_czesci;
+
+        IF v_istnieje > 0 THEN
+            UPDATE CZESCI
+            SET stan_magazynowy = stan_magazynowy - p_ilosc
+            WHERE id_czesci = p_id_czesci;
+
+            UPDATE ZLECENIA_CZESCI
+            SET ilosc = ilosc + p_ilosc
+            WHERE id_zlecenia = p_id_zlecenia AND id_czesci = p_id_czesci;
+        ELSE
+            -- Wyzwalacz TRG_ZDEJMIJ_CZESC automatycznie sprawdzi stan i odejmie sztuki przy INSERT
+            INSERT INTO ZLECENIA_CZESCI (id_zlecenia, id_czesci, ilosc, cena_jednostkowa)
             VALUES (p_id_zlecenia, p_id_czesci, p_ilosc, v_cena);
+        END IF;
 
         UPDATE ZLECENIA
         SET koszt_calkowity = NVL(koszt_calkowity, 0) + (v_cena * p_ilosc)
@@ -104,7 +102,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_WARSZTAT AS
     BEGIN
         SELECT status INTO v_status FROM ZLECENIA WHERE id_zlecenia = p_id_zlecenia;
         IF v_status IN ('ZAKONCZONE', 'ANULOWANE') THEN
-            RAISE_APPLICATION_ERROR(-20005, 'Nie można dodać usługi do zakończonego lub anulowanego zlecenia.');
+            RAISE_APPLICATION_ERROR(c_err_zlec_zamkniete, 'Nie można dodać usługi do zakończonego lub anulowanego zlecenia.');
         END IF;
 
         SELECT cena_bazowa INTO v_cena_bazowa FROM USLUGI WHERE id_uslugi = p_id_uslugi;
@@ -132,11 +130,11 @@ CREATE OR REPLACE PACKAGE BODY PKG_WARSZTAT AS
         SELECT status INTO v_obecny_status FROM ZLECENIA WHERE id_zlecenia = p_id_zlecenia;
 
         IF v_obecny_status IN ('ZAKONCZONE', 'ANULOWANE') THEN
-            RAISE_APPLICATION_ERROR(-20003, 'Zlecenie jest już zamknięte i nie można zmienić jego statusu.');
+            RAISE_APPLICATION_ERROR(c_err_zlec_zamkniete, 'Zlecenie jest już zamknięte i nie można zmienić jego statusu.');
         END IF;
 
         IF p_nowy_status NOT IN ('NOWE', 'W_TRAKCIE', 'ZAKONCZONE', 'ANULOWANE') THEN
-            RAISE_APPLICATION_ERROR(-20004, 'Nieprawidłowy status docelowy.');
+            RAISE_APPLICATION_ERROR(c_err_status, 'Nieprawidłowy status docelowy.');
         END IF;
 
         UPDATE ZLECENIA
