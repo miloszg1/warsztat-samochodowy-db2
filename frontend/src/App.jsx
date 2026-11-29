@@ -163,19 +163,9 @@ export default function App() {
               ? "Warsztat Samochodowy — Panel Pracownika"
               : "Warsztat Samochodowy — Strefa Klienta"}
           </h1>
-          {czyPanelPracownika ? (
-            <a
-              href="/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="tab-btn active"
-              style={{ textDecoration: "none" }}
-            >
-              Otwórz Strefę Klienta w nowej karcie ↗
-            </a>
-          ) : (
-            <span className="navbar-badge">Portal Obsługi Klienta</span>
-          )}
+          <span className="navbar-badge">
+            {czyPanelPracownika ? "Panel Warsztatowy" : "Portal Obsługi Klienta"}
+          </span>
         </div>
       </header>
 
