@@ -1,0 +1,40 @@
+services:
+  oracle-db:
+    image: gvenzl/oracle-xe:21-slim
+    container_name: warsztat-oracle
+    ports:
+      - "1521:1521"
+    environment:
+      - ORACLE_PASSWORD=WarsztatPass123
+      - APP_USER=warsztat_app
+      - APP_USER_PASSWORD=AppPass123
+    volumes:
+      - ./db:/container-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  backend:
+    build: ./backend
+    container_name: warsztat-api
+    ports:
+      - "8000:8000"
+    environment:
+      - DB_USER=warsztat_app
+      - DB_PASSWORD=AppPass123
+      - DB_DSN=oracle-db:1521/XEPDB1
+    depends_on:
+      oracle-db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    container_name: warsztat-ui
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://localhost:8000
+    depends_on:
+      - backend
