@@ -16,19 +16,9 @@ export default function App() {
   const [zamowieniaMagazynowe, setZamowieniaMagazynowe] = useState([]);
   const [faktury, setFaktury] = useState([]);
 
-  // Strefa klienta: formularz zgłoszenia i podgląd statusu/faktury
-  const [idPojazdu, setIdPojazdu] = useState("");
+  // Strefa klienta: jednolity formularz zgłoszenia pojazdu do naprawy
   const [idMechanika, setIdMechanika] = useState("");
   const [opisUsterki, setOpisUsterki] = useState("");
-  const [szukaneIdZlecenia, setSzukaneIdZlecenia] = useState(1);
-  const [podgladZlecenia, setPodgladZlecenia] = useState(null);
-  const [faktura, setFaktura] = useState(null);
-
-  // Strefa klienta: historia pojazdu
-  const [wybranyPojazdHistoria, setWybranyPojazdHistoria] = useState("");
-  const [historiaPojazdu, setHistoriaPojazdu] = useState([]);
-
-  // Strefa klienta: rejestracja nowego klienta i pojazdu
   const [nowyKlient, setNowyKlient] = useState({
     imie: "",
     nazwisko: "",
@@ -41,6 +31,13 @@ export default function App() {
     model: "",
     rocznik: 2020,
   });
+
+  // Strefa klienta: sprawdzanie statusu i historia pojazdu
+  const [szukaneIdZlecenia, setSzukaneIdZlecenia] = useState(1);
+  const [podgladZlecenia, setPodgladZlecenia] = useState(null);
+  const [faktura, setFaktura] = useState(null);
+  const [wybranyPojazdHistoria, setWybranyPojazdHistoria] = useState("");
+  const [historiaPojazdu, setHistoriaPojazdu] = useState([]);
 
   // Panel pracownika: filtry kolejki zleceń
   const [szukajFraza, setSzukajFraza] = useState("");
@@ -137,7 +134,6 @@ export default function App() {
       setZamowieniaMagazynowe(dZam);
       setFaktury(dFakt);
 
-      if (dPoj.length > 0 && !idPojazdu) setIdPojazdu(dPoj[0].id_pojazdu);
       if (dPoj.length > 0 && !wybranyPojazdHistoria) {
         setWybranyPojazdHistoria(dPoj[0].id_pojazdu);
         pobierzHistoriePojazdu(dPoj[0].id_pojazdu);
@@ -177,11 +173,11 @@ export default function App() {
     }
   };
 
-  const handleRejestracjaKlientaPojazdu = async (e) => {
+  const handleZglosPojazdDoNaprawy = async (e) => {
     e.preventDefault();
     wyczyscAlerty();
     try {
-      const res = await fetch(`${API_URL}/klienci-pojazdy`, {
+      const resPoj = await fetch(`${API_URL}/klienci-pojazdy`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -189,10 +185,28 @@ export default function App() {
           rocznik: Number(nowyKlient.rocznik),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Nie udało się zarejestrować pojazdu");
-      setKomunikat(data.message);
-      setIdPojazdu(data.id_pojazdu);
+      const dataPoj = await resPoj.json();
+      if (!resPoj.ok) throw new Error(dataPoj.detail || "Nie udało się zarejestrować pojazdu");
+
+      const resZlec = await fetch(`${API_URL}/zlecenia`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id_pojazdu: Number(dataPoj.id_pojazdu),
+          id_mechanika: Number(idMechanika),
+          opis_usterki: opisUsterki,
+        }),
+      });
+      const dataZlec = await resZlec.json();
+      if (!resZlec.ok) throw new Error(dataZlec.detail || "Nie udało się utworzyć zgłoszenia");
+
+      setKomunikat(
+        `Zgłoszenie przyjęte! Pojazd ${nowyKlient.nr_rejestracyjny.toUpperCase()} zarejestrowany — numer zlecenia to #${dataZlec.id_zlecenia}.`
+      );
+      setSzukaneIdZlecenia(dataZlec.id_zlecenia);
+      setWybranyPojazdHistoria(dataPoj.id_pojazdu);
+      pobierzHistoriePojazdu(dataPoj.id_pojazdu);
+      setOpisUsterki("");
       setNowyKlient({
         imie: "",
         nazwisko: "",
@@ -205,30 +219,6 @@ export default function App() {
         model: "",
         rocznik: 2020,
       });
-      odswiezDane();
-    } catch (err) {
-      setBlad(err.message);
-    }
-  };
-
-  const handleZglosUsterke = async (e) => {
-    e.preventDefault();
-    wyczyscAlerty();
-    try {
-      const res = await fetch(`${API_URL}/zlecenia`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id_pojazdu: Number(idPojazdu),
-          id_mechanika: Number(idMechanika),
-          opis_usterki: opisUsterki,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Nie udało się utworzyć zgłoszenia");
-      setKomunikat(`Zgłoszenie przyjęte! Numer Twojego zlecenia to #${data.id_zlecenia}.`);
-      setSzukaneIdZlecenia(data.id_zlecenia);
-      setOpisUsterki("");
       odswiezDane();
     } catch (err) {
       setBlad(err.message);
@@ -452,7 +442,7 @@ export default function App() {
               <div className="navbar-subtitle">
                 {czyPanelPracownika
                   ? "Zarządzanie zleceniami, robocizną, magazynem i zaopatrzeniem"
-                  : "Rezerwacja wizyt online, rejestracja pojazdu i historia serwisowa"}
+                  : "Zgłoszenie pojazdu do naprawy, status prac i książka serwisowa"}
               </div>
             </div>
           </div>
@@ -474,49 +464,137 @@ export default function App() {
         {blad && <div className="alert alert-error">⚠ Błąd: {blad}</div>}
 
         {!czyPanelPracownika ? (
-          <>
-            <div className="grid-2">
-              <section className="card">
-                <div className="card-header">
-                  <h2>Umów wizytę / Zgłoś usterkę</h2>
-                </div>
-                <form onSubmit={handleZglosUsterke} className="form-grid">
+          <div className="grid-2">
+            <section className="card">
+              <div className="card-header">
+                <h2>Zgłoś pojazd do naprawy</h2>
+              </div>
+              <form onSubmit={handleZglosPojazdDoNaprawy} className="form-grid">
+                <div className="grid-2">
                   <div className="form-group">
-                    <label>Wybierz swój pojazd</label>
-                    <select value={idPojazdu} onChange={(e) => setIdPojazdu(e.target.value)} required>
-                      {pojazdy.map((p) => (
-                        <option key={p.id_pojazdu} value={p.id_pojazdu}>
-                          {p.etykieta}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label>Preferowany specjalista</label>
-                    <select value={idMechanika} onChange={(e) => setIdMechanika(e.target.value)} required>
-                      {mechanicy.map((m) => (
-                        <option key={m.id_pracownika} value={m.id_pracownika}>
-                          {m.mechanik} (aktywne zlecenia: {m.aktywne_zlecenia})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label>Opis problemu z pojazdem</label>
+                    <label>Imię</label>
                     <input
                       type="text"
-                      placeholder="np. Stuki w przednim zawieszeniu, serwis olejowy"
-                      value={opisUsterki}
-                      onChange={(e) => setOpisUsterki(e.target.value)}
+                      value={nowyKlient.imie}
+                      onChange={(e) => setNowyKlient({ ...nowyKlient, imie: e.target.value })}
                       required
                     />
                   </div>
-                  <button type="submit" className="btn-primary">
-                    Wyślij zgłoszenie serwisowe
-                  </button>
-                </form>
-              </section>
+                  <div className="form-group">
+                    <label>Nazwisko</label>
+                    <input
+                      type="text"
+                      value={nowyKlient.nazwisko}
+                      onChange={(e) => setNowyKlient({ ...nowyKlient, nazwisko: e.target.value })}
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="grid-2">
+                  <div className="form-group">
+                    <label>Telefon</label>
+                    <input
+                      type="text"
+                      placeholder="np. 500-600-700"
+                      value={nowyKlient.telefon}
+                      onChange={(e) => setNowyKlient({ ...nowyKlient, telefon: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>E-mail (opcjonalnie)</label>
+                    <input
+                      type="email"
+                      value={nowyKlient.email}
+                      onChange={(e) => setNowyKlient({ ...nowyKlient, email: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="grid-2">
+                  <div className="form-group">
+                    <label>Marka pojazdu</label>
+                    <input
+                      type="text"
+                      placeholder="np. Audi"
+                      value={nowyKlient.marka}
+                      onChange={(e) => setNowyKlient({ ...nowyKlient, marka: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Model</label>
+                    <input
+                      type="text"
+                      placeholder="np. A4 B9"
+                      value={nowyKlient.model}
+                      onChange={(e) => setNowyKlient({ ...nowyKlient, model: e.target.value })}
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="grid-2">
+                  <div className="form-group">
+                    <label>Nr rejestracyjny</label>
+                    <input
+                      type="text"
+                      placeholder="np. RZ 12345"
+                      value={nowyKlient.nr_rejestracyjny}
+                      onChange={(e) =>
+                        setNowyKlient({ ...nowyKlient, nr_rejestracyjny: e.target.value })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Rocznik</label>
+                    <input
+                      type="number"
+                      min="1950"
+                      max="2030"
+                      value={nowyKlient.rocznik}
+                      onChange={(e) => setNowyKlient({ ...nowyKlient, rocznik: e.target.value })}
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label>Numer VIN (17 znaków)</label>
+                  <input
+                    type="text"
+                    maxLength="17"
+                    placeholder="np. WAUZZZ8K9BA012345"
+                    value={nowyKlient.vin}
+                    onChange={(e) => setNowyKlient({ ...nowyKlient, vin: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Preferowany specjalista</label>
+                  <select value={idMechanika} onChange={(e) => setIdMechanika(e.target.value)} required>
+                    {mechanicy.map((m) => (
+                      <option key={m.id_pracownika} value={m.id_pracownika}>
+                        {m.mechanik} (aktywne zlecenia: {m.aktywne_zlecenia})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Opis problemu z pojazdem</label>
+                  <input
+                    type="text"
+                    placeholder="np. Stuki w przednim zawieszeniu, serwis olejowy"
+                    value={opisUsterki}
+                    onChange={(e) => setOpisUsterki(e.target.value)}
+                    required
+                  />
+                </div>
+                <button type="submit" className="btn-primary">
+                  Wyślij zgłoszenie serwisowe
+                </button>
+              </form>
+            </section>
 
+            <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
               <section className="card">
                 <div className="card-header">
                   <h2>Status naprawy i faktura VAT</h2>
@@ -624,178 +702,75 @@ export default function App() {
                   </div>
                 )}
               </section>
-            </div>
-
-            <div className="grid-2">
-              <section className="card">
-                <div className="card-header">
-                  <h2>Rejestracja nowego klienta i pojazdu</h2>
-                </div>
-                <form onSubmit={handleRejestracjaKlientaPojazdu} className="form-grid">
-                  <div className="grid-2">
-                    <div className="form-group">
-                      <label>Imię</label>
-                      <input
-                        type="text"
-                        value={nowyKlient.imie}
-                        onChange={(e) => setNowyKlient({ ...nowyKlient, imie: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label>Nazwisko</label>
-                      <input
-                        type="text"
-                        value={nowyKlient.nazwisko}
-                        onChange={(e) => setNowyKlient({ ...nowyKlient, nazwisko: e.target.value })}
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div className="grid-2">
-                    <div className="form-group">
-                      <label>Telefon</label>
-                      <input
-                        type="text"
-                        placeholder="np. 500-600-700"
-                        value={nowyKlient.telefon}
-                        onChange={(e) => setNowyKlient({ ...nowyKlient, telefon: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label>E-mail (opcjonalnie)</label>
-                      <input
-                        type="email"
-                        value={nowyKlient.email}
-                        onChange={(e) => setNowyKlient({ ...nowyKlient, email: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                  <div className="grid-2">
-                    <div className="form-group">
-                      <label>Marka pojazdu</label>
-                      <input
-                        type="text"
-                        placeholder="np. Audi"
-                        value={nowyKlient.marka}
-                        onChange={(e) => setNowyKlient({ ...nowyKlient, marka: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label>Model</label>
-                      <input
-                        type="text"
-                        placeholder="np. A4 B9"
-                        value={nowyKlient.model}
-                        onChange={(e) => setNowyKlient({ ...nowyKlient, model: e.target.value })}
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div className="grid-2">
-                    <div className="form-group">
-                      <label>Nr rejestracyjny</label>
-                      <input
-                        type="text"
-                        placeholder="np. RZ 12345"
-                        value={nowyKlient.nr_rejestracyjny}
-                        onChange={(e) =>
-                          setNowyKlient({ ...nowyKlient, nr_rejestracyjny: e.target.value })
-                        }
-                        required
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label>Rocznik</label>
-                      <input
-                        type="number"
-                        min="1950"
-                        max="2030"
-                        value={nowyKlient.rocznik}
-                        onChange={(e) => setNowyKlient({ ...nowyKlient, rocznik: e.target.value })}
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div className="form-group">
-                    <label>Numer VIN (17 znaków)</label>
-                    <input
-                      type="text"
-                      maxLength="17"
-                      placeholder="np. WAUZZZ8K9BA012345"
-                      value={nowyKlient.vin}
-                      onChange={(e) => setNowyKlient({ ...nowyKlient, vin: e.target.value })}
-                      required
-                    />
-                  </div>
-                  <button type="submit" className="btn-primary">
-                    Zarejestruj pojazd w bazie
-                  </button>
-                </form>
-              </section>
 
               <section className="card">
                 <div className="card-header">
                   <h2>Książka serwisowa pojazdu</h2>
                 </div>
-                <div className="form-group" style={{ marginBottom: "1rem" }}>
-                  <label>Wybierz pojazd z bazy</label>
-                  <select
-                    value={wybranyPojazdHistoria}
-                    onChange={(e) => {
-                      setWybranyPojazdHistoria(e.target.value);
-                      pobierzHistoriePojazdu(e.target.value);
-                    }}
-                  >
-                    {pojazdy.map((p) => (
-                      <option key={p.id_pojazdu} value={p.id_pojazdu}>
-                        {p.etykieta}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {historiaPojazdu.length === 0 ? (
+                {pojazdy.length === 0 ? (
                   <p style={{ color: "#64748b", fontSize: "0.9rem" }}>
-                    Brak historii wizyt dla wybranego pojazdu.
+                    Brak zarejestrowanych pojazdów w bazie. Zgłoś pierwszy pojazd w formularzu obok.
                   </p>
                 ) : (
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Zlecenie</th>
-                          <th>Data</th>
-                          <th>Usterka</th>
-                          <th>Status</th>
-                          <th>Koszt netto</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {historiaPojazdu.map((h) => (
-                          <tr key={h.id_zlecenia}>
-                            <td>
-                              <strong>#{h.id_zlecenia}</strong>
-                            </td>
-                            <td>{h.data_przyjecia}</td>
-                            <td>{h.opis_usterki}</td>
-                            <td>
-                              <span className={`status-badge status-${h.status}`}>{h.status}</span>
-                            </td>
-                            <td>
-                              <strong>{h.koszt_calkowity.toFixed(2)} zł</strong>
-                            </td>
-                          </tr>
+                  <>
+                    <div className="form-group" style={{ marginBottom: "1rem" }}>
+                      <label>Wybierz pojazd z bazy</label>
+                      <select
+                        value={wybranyPojazdHistoria}
+                        onChange={(e) => {
+                          setWybranyPojazdHistoria(e.target.value);
+                          pobierzHistoriePojazdu(e.target.value);
+                        }}
+                      >
+                        {pojazdy.map((p) => (
+                          <option key={p.id_pojazdu} value={p.id_pojazdu}>
+                            {p.etykieta}
+                          </option>
                         ))}
-                      </tbody>
-                    </table>
-                  </div>
+                      </select>
+                    </div>
+
+                    {historiaPojazdu.length === 0 ? (
+                      <p style={{ color: "#64748b", fontSize: "0.9rem" }}>
+                        Brak historii wizyt dla wybranego pojazdu.
+                      </p>
+                    ) : (
+                      <div className="table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Zlecenie</th>
+                              <th>Data</th>
+                              <th>Usterka</th>
+                              <th>Status</th>
+                              <th>Koszt netto</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {historiaPojazdu.map((h) => (
+                              <tr key={h.id_zlecenia}>
+                                <td>
+                                  <strong>#{h.id_zlecenia}</strong>
+                                </td>
+                                <td>{h.data_przyjecia}</td>
+                                <td>{h.opis_usterki}</td>
+                                <td>
+                                  <span className={`status-badge status-${h.status}`}>{h.status}</span>
+                                </td>
+                                <td>
+                                  <strong>{h.koszt_calkowity.toFixed(2)} zł</strong>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
                 )}
               </section>
             </div>
-          </>
+          </div>
         ) : (
           <>
             <div className="kpi-grid">
